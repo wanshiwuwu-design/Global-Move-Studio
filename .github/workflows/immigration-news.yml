@@ -33,7 +33,7 @@ jobs:
           branch="immigration-news"
           git worktree add --detach "$repo"
           if git ls-remote --exit-code --heads origin "refs/heads/$branch"; then
-            git fetch --no-tags origin "refs/heads/$branch"
+            git -C "$repo" fetch --no-tags origin "refs/heads/$branch"
             git -C "$repo" checkout --detach FETCH_HEAD
           else
             status=$?
