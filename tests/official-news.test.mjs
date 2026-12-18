@@ -113,3 +113,43 @@ test("takes new and corrected verified stories from the repository snapshot", as
   assert.equal(stories.length, verifiedNews.length);
   assert.deepEqual(stories[0], corrected);
 });
+
+test("validates IRCC round data before producing Chinese cards and keeps them if the source breaks", async () => {
+  const ca = source("ca-rounds");
+  const item = {
+    drawNumber: "461", drawDate: "2026-12-17", drawDateFull: "December 17, 2026",
+    drawName: "Researchers with Canadian Work Experience, 2026-Version 2",
+    drawSize: "500", drawCRS: "518",
+    drawNumberURL: "<a href='/content/canadasite/en/immigration-refugees-citizenship/corporate/mandate/policies-operational-instructions-agreements/ministerial-instructions/express-entry-rounds/invitations.html?q=461'>461</a>",
+  };
+  const check = (round, previous) => collectOfficialNews({
+    config: [ca], now: Date.UTC(2026, 11, 18), previous,
+    fetcher: mockFetch({ [ca.url]: JSON.stringify({ rounds: [round] }) }),
+  });
+  const first = await check(item);
+  const [card] = first.sources[0].stories;
+  assert.equal(card.verified, true);
+  assert.match(card.title, /研究人员，最低 518 分/);
+  assert.match(card.summary, /500 份/);
+  assert.match(card.sourceUrl, /invitations\.html\?q=461$/);
+  for (const patch of [{ drawNumber: "460" }, { drawCRS: "1201" }, { drawSize: "" }, { drawDate: "2026-12-16" }]) {
+    const next = await check({ ...item, ...patch }, first);
+    assert.equal(next.sources[0].error, true);
+    assert.deepEqual(next.sources[0].stories, [card]);
+  }
+});
+
+test("handles a sitemap index and dates outside a notice headline", async () => {
+  const nz = source("nz-inz");
+  const sg = source("sg-mom");
+  const child = "https://www.immigration.govt.nz/articles.xml";
+  const article = "https://www.immigration.govt.nz/about-us/news-centre/visa-change";
+  const result = await collectOfficialNews({ now, config: [nz, sg], fetcher: mockFetch({
+    [nz.url]: `<sitemapindex><sitemap><loc>${child}</loc></sitemap></sitemapindex>`,
+    [child]: `<urlset><url><loc>${article}</loc></url></urlset>`,
+    [article]: "<main><h1>Work visa update</h1>Published 21 November 2026</main>",
+    [sg.url]: `<h3><a href="/newsroom/press-releases/2026/work-pass">Work pass updates</a></h3>${" ".repeat(500)}<div>20 November 2026</div>`,
+  }) });
+  assert.equal(result.sources[0].stories[0].date, "2026-11-21");
+  assert.equal(result.sources[1].stories[0].date, "2026-11-20");
+});

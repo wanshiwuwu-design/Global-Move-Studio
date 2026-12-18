@@ -1,5 +1,16 @@
 export const sources = [
   {
+    id: "ca-rounds",
+    country: "加拿大", flag: "🇨🇦", region: "北美", source: "加拿大移民部快速通道",
+    format: "rounds", url: "https://www.canada.ca/content/dam/ircc/documents/json/ee_rounds_123_en.json",
+  },
+  {
+    id: "au-tra",
+    country: "澳大利亚", flag: "🇦🇺", region: "大洋洲", source: "澳大利亚技工认证局 TRA",
+    format: "list", path: /^\/news\/[^/]+\/?$/,
+    url: "https://www.tradesrecognitionaustralia.gov.au/news",
+  },
+  {
     id: "ca-ircc",
     country: "加拿大", flag: "🇨🇦", region: "北美", source: "加拿大移民部 IRCC",
     format: "feed", hosts: ["canada.ca"],
@@ -40,7 +51,7 @@ export const sources = [
   {
     id: "nz-inz",
     country: "新西兰", flag: "🇳🇿", region: "大洋洲", source: "新西兰移民局 INZ",
-    format: "sitemap", path: /^\/about-us\/news-centre\/[^/]+\/$/,
+    format: "sitemap", path: /^\/about-us\/news-centre\/[^/]+\/?$/,
     url: "https://www.immigration.govt.nz/sitemap.xml",
   },
   {

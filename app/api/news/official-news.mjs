@@ -1,3 +1,4 @@
+import { parseRounds } from "./express-entry.mjs";
 import { sources } from "./sources.mjs";
 
 /** @typedef {(typeof import("./verified-news.mjs").verifiedNews)[number]} VerifiedStory */
@@ -114,12 +115,13 @@ function entriesFromList(body, source) {
     const itemEnd = main.indexOf("</li>", end);
     const inItem = itemStart >= 0 && main.lastIndexOf("</li>", index) < itemStart && itemEnd >= 0;
     const context = inRow ? main.slice(rowStart, rowEnd) : inItem ? main.slice(itemStart, itemEnd)
-      : main.slice(end, Math.min(end + 260, links[i + 1]?.match.index ?? main.length));
+      : main.slice(end, Math.min(end + 2000, links[i + 1]?.match.index ?? main.length));
     const time = context.match(/<time\b[^>]*>/i)?.[0] ?? "";
     const preceding = main.slice(Math.max(links[i - 1]?.match.index ?? 0, index - 350), index);
+    const after = main.slice(end, Math.min(end + 2000, links[i + 1]?.match.index ?? main.length));
     const date = source.dateBeforeLink
       ? isoDate(plain(preceding)) || attribute(time, "datetime") || plain(context)
-      : attribute(time, "datetime") || plain(context.replace(match[0], ""));
+      : attribute(time, "datetime") || isoDate(plain(context.replace(match[0], ""))) || isoDate(plain(after));
     return { title: match[2], url: url.href, date };
   });
 }
@@ -153,6 +155,16 @@ async function fetchText(url, fetcher) {
 }
 
 async function sitemapEntries(body, source, fetcher) {
+  // An index can point at a language- or content-specific child sitemap.
+  const children = [...body.matchAll(/<sitemap\b[^>]*>([\s\S]*?)<\/sitemap>/gi)]
+    .map(([, node]) => officialUrl(plain(tag(node, "loc")), source))
+    .filter((url) => url && url.origin === new URL(source.url).origin)
+    .sort((a, b) => Number(/news/i.test(b.href)) - Number(/news/i.test(a.href)))
+    .slice(0, 4);
+  if (children.length) {
+    const maps = await Promise.allSettled(children.map((url) => fetchText(url.href, fetcher)));
+    body = maps.map((result) => result.status === "fulfilled" ? result.value : "").join("\n");
+  }
   const seen = new Set();
   const urls = [...body.matchAll(/<url\b[^>]*>([\s\S]*?)<\/url>/gi)].flatMap(([, node]) => {
     const url = officialUrl(plain(tag(node, "loc")), source);
@@ -160,7 +172,12 @@ async function sitemapEntries(body, source, fetcher) {
     seen.add(url.href);
     return [{ url: url.href, modified: plain(tag(node, "lastmod")) }];
   }).sort((a, b) => b.modified.localeCompare(a.modified)).slice(0, 10);
-  if (!urls.length) throw new Error("No matching article URLs in sitemap");
+  if (!urls.length) {
+    const paths = [...body.matchAll(/<loc>([^<]+)<\/loc>/gi)]
+      .map(([, loc]) => officialUrl(loc, source)?.pathname).filter(Boolean);
+    const example = paths.find((path) => /news/.test(path)) ?? paths[0] ?? "none";
+    throw new Error(`No matching article URLs in sitemap (${children.length} children, ${paths.length} links, sample path: ${example.slice(0, 120)})`);
+  }
   const articles = await Promise.allSettled(urls.map(async ({ url }) => {
     const page = await fetchText(url, fetcher);
     const main = tag(page, "main") || page;
@@ -247,11 +264,14 @@ export async function collectOfficialNews({ fetcher = fetch, previous, now = Dat
     const info = { id: source.id, country: source.country, source: source.source };
     try {
       const body = await fetchText(source.url, fetcher);
+      if (source.format === "rounds") {
+        return { ...info, lastSuccess: checkedAt, error: false, stories: parseRounds(body, now) };
+      }
       const entries = source.format === "feed" ? entriesFromFeed(body)
         : source.format === "sitemap" ? await sitemapEntries(body, source, fetcher)
         : source.format === "bulletin" ? bulletinEntries(body, source)
         : entriesFromList(body, source);
-      if (source.format !== "feed" && !entries.some((entry) => isoDate(entry.date))) {
+      if ((entries.length || source.format !== "feed") && !entries.some((entry) => isoDate(entry.date))) {
         throw new Error("No dated notices found");
       }
       const fresh = entries.map((entry) => normalize(entry, source, now)).filter(Boolean);
@@ -259,6 +279,9 @@ export async function collectOfficialNews({ fetcher = fetch, previous, now = Dat
       for (const story of fresh) combined.set(story.id, story);
       const stories = [...combined.values()].filter((story) => Date.parse(story.date) >= now - newsWindowDays * day)
         .sort((a, b) => b.date.localeCompare(a.date)).slice(0, maxPerSource);
+      if (!fresh.length) {
+        console.info(`[immigration-news] ${source.id}: no recent matches in ${entries.length} entries (newest date: ${entries.map((entry) => isoDate(entry.date)).sort().at(-1) || "none"})`);
+      }
       return { ...info, lastSuccess: checkedAt, error: false, stories };
     } catch (error) {
       console.warn(`[immigration-news] ${source.id}: ${error.message}`);
