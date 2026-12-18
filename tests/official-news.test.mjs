@@ -170,11 +170,11 @@ test("reads USCIS dates and accepts only State Department issues from the altern
 test("parses two-digit RFC 822 years and dates inside government link text", async () => {
   const us = source("us-uscis");
   const nz = source("nz-iaa");
-  const au = source("au-vic");
+  const au = source("au-sa");
   const snapshot = await collectOfficialNews({ config: [us, nz, au], now: Date.UTC(2026, 11, 18), fetcher: mockFetch({
     [us.url]: "<rss><item><pubDate>Wed, 16 Dec 26 13:06:57 -0500</pubDate><title>Immigration update</title><link>https://www.uscis.gov/newsroom/update</link></item></rss>",
     [nz.url]: '<a href="/about-us/news/update-from-immigration-new-zealand-5/">Update from Immigration New Zealand <span>Date published: 7 December 2026</span><p>Student visas</p></a>',
-    [au.url]: '<a href="/news-events/news/2026/latest">26 OCTOBER 2026 Skilled visa update</a>',
+    [au.url]: '<span>26th Oct 2026</span><h3>Invitations issued - October 2026</h3><a href="/news/invitations-issued-october-2026">Read More</a>',
   }) });
   assert.deepEqual(snapshot.sources.map((entry) => entry.stories[0]?.date), ["2026-12-16", "2026-12-07", "2026-10-26"]);
 });

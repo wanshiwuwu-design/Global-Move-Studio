@@ -36,6 +36,15 @@ const notices = [
     timing: "2026 年 12 月 9 日发布",
   },
   {
+    country: "澳大利亚", flag: "🇦🇺", region: "大洋洲", topic: "永居",
+    title: "南澳州 12 月技术移民州担保发出 737 份邀请",
+    summary: "本轮 190 类别发出 635 份邀请，491 类别发出 102 份。其中，医疗专业人员获邀 187 人，设计、工程、科学和运输专业人员获邀 177 人。州政府预计下一轮邀请在 2027 年初进行。",
+    source: "南澳州政府移民部门",
+    sourceUrl: "https://migration.sa.gov.au/news/invitations-issued-december-2026",
+    date: "2026-12-07", dateKind: "published", status: "已公布",
+    timing: "2026 年 12 月轮次",
+  },
+  {
     country: "新西兰", flag: "🇳🇿", region: "大洋洲", topic: "政策",
     title: "符合条件的中国旅客从澳洲赴新，试点评估期间仍可使用 NZeTA",
     summary: "新西兰移民局确认，首个 12 个月试点期结束后，评估期间原安排延续。从澳大利亚出发、持有效澳洲访客、工作、学生或家庭签证并符合试点条件的中国旅客，可申请或使用有效的 NZeTA 赴新，访问最长 3 个月。",

@@ -5,12 +5,6 @@ export const sources = [
     format: "rounds", url: "https://www.canada.ca/content/dam/ircc/documents/json/ee_rounds_123_en.json",
   },
   {
-    id: "au-tra",
-    country: "澳大利亚", flag: "🇦🇺", region: "大洋洲", source: "澳大利亚技工认证局 TRA",
-    format: "list", path: /^\/news\/[^/]+\/?$/,
-    url: "https://www.tradesrecognitionaustralia.gov.au/news",
-  },
-  {
     id: "ca-ircc",
     country: "加拿大", flag: "🇨🇦", region: "北美", source: "加拿大移民部 IRCC",
     format: "feed", hosts: ["canada.ca"],
@@ -56,10 +50,10 @@ export const sources = [
     url: "https://www.iaa.govt.nz/about-us/news/",
   },
   {
-    id: "au-vic",
-    country: "澳大利亚", flag: "🇦🇺", region: "大洋洲", source: "澳大利亚维州政府",
-    format: "list", path: /^\/news-events\/news\/\d{4}\/[^/]+\/?$/,
-    url: "https://liveinmelbourne.vic.gov.au/news-events/news",
+    id: "au-sa",
+    country: "澳大利亚", flag: "🇦🇺", region: "大洋洲", source: "南澳州政府移民部门",
+    format: "list", path: /^\/news\/[^/]+\/?$/,
+    url: "https://migration.sa.gov.au/news",
   },
   {
     id: "nz-inz",

@@ -1,5 +1,6 @@
 "use client";
 
+import { newestFirst, refreshBoard } from "./news-board.mjs";
 import { toPng } from "html-to-image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { verifiedNews } from "./api/news/verified-news.mjs";
@@ -7,7 +8,7 @@ import { verifiedNews } from "./api/news/verified-news.mjs";
 type Region = "全球" | "北美" | "欧洲" | "大洋洲" | "亚洲" | "拉丁美洲";
 type Topic = "全部" | "永居" | "工作签" | "留学" | "家庭团聚" | "投资移民" | "排期" | "政策";
 
-type Story = {
+export type Story = {
   id: string;
   country: string;
   flag: string;
@@ -30,6 +31,7 @@ type SourceCheck = {
   country: string;
   source: string;
   error: boolean;
+  latestDate: string | null;
   lastSuccess: string | null;
 };
 
@@ -42,6 +44,7 @@ type NewsResponse = {
 
 const regions: Region[] = ["全球", "北美", "欧洲", "大洋洲", "亚洲", "拉丁美洲"];
 const topics: Topic[] = ["全部", "永居", "工作签", "留学", "家庭团聚", "投资移民", "排期", "政策"];
+const views = ["最新动态", "已核验政策", "官方待核验"] as const;
 const MAX_SELECTED_STORIES = 8;
 const palettes = [
   { name: "高达绿", primary: "#1E5552", accent: "#C99B52", soft: "#EAF2EF" },
@@ -100,10 +103,10 @@ export default function Home() {
   const [stories, setStories] = useState<Story[]>(() =>
     verifiedNews.map((story, index) => ({ ...story, selected: index < 3 })),
   );
-  const [showCandidates, setShowCandidates] = useState(false);
+  const [view, setView] = useState<(typeof views)[number]>("最新动态");
   const [region, setRegion] = useState<Region>("全球");
   const [topic, setTopic] = useState<Topic>("全部");
-  const [activeId, setActiveId] = useState(verifiedNews[0]?.id ?? "");
+  const [activeId, setActiveId] = useState("");
   const [search, setSearch] = useState("");
   const [paletteIndex, setPaletteIndex] = useState(0);
   const [title, setTitle] = useState("全球移民周报");
@@ -114,6 +117,7 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const [status, setStatus] = useState("正在读取官方资讯…");
   const [sourceChecks, setSourceChecks] = useState<SourceCheck[]>([]);
+  const draftRef = useRef(false);
   const refreshingRef = useRef(false);
   const editsRef = useRef(new Map<string, Partial<Story>>());
   const [exporting, setExporting] = useState(false);
@@ -128,13 +132,13 @@ export default function Home() {
     () =>
       stories.filter(
         (story) =>
-          (showCandidates ? !story.verified : story.verified) &&
+          (view === "最新动态" || (view === "已核验政策" ? story.verified : !story.verified)) &&
           (region === "全球" || story.region === region) &&
           (topic === "全部" || story.topic === topic) &&
           (!search || [story.country, story.title, story.summary, story.source, story.topic]
             .some((value) => value.toLowerCase().includes(search))),
-      ),
-    [stories, region, topic, search, showCandidates],
+      ).sort(newestFirst),
+    [stories, region, topic, search, view],
   );
   const activeStory = filteredStories.find((story) => story.id === activeId) ?? filteredStories[0];
 
@@ -158,7 +162,7 @@ export default function Home() {
     setRefreshing(true);
     if (manual) setStatus("正在读取官方资讯…");
     try {
-      const response = await fetch("/api/news", { cache: "no-store" });
+      const response = await fetch(manual ? "/api/news?refresh=1" : "/api/news", { cache: "no-store", signal: AbortSignal.timeout(45_000) });
       if (!response.ok && response.status !== 503) throw new Error("news unavailable");
       const data = (await response.json()) as NewsResponse;
       const failed = data.sources.filter((source) => source.error).length;
@@ -170,22 +174,15 @@ export default function Home() {
         return;
       }
 
-      setStories((current) => {
-        const fresh = new Map(data.stories.map((story) => [story.id, story]));
-        const selected = current.filter((story) => story.selected).map((story) => ({
-          ...story, ...fresh.get(story.id), ...editsRef.current.get(story.id), selected: true,
-        }));
-        const selectedIds = new Set(selected.map((story) => story.id));
-        const rest = data.stories.filter((story) => !selectedIds.has(story.id)).map((story) => ({
-          ...story, ...editsRef.current.get(story.id), selected: false,
-        }));
-        return [...selected, ...rest];
-      });
-
-      const checked = `最近检查 ${formatCheckTime(data.updatedAt)}`;
+      const edits = new Map(editsRef.current);
+      const keepDraft = draftRef.current;
+      setStories((current) => refreshBoard(current, data.stories, edits, keepDraft));
+      const latest = data.stories.filter((item) => item.dateKind !== "issue").sort(newestFirst)[0];
+      const newest = latest ? `最新资讯 ${latest.date} · ` : "";
+      const checked = data.lastSuccess ? `最近成功 ${formatCheckTime(data.lastSuccess)}` : "尚未成功抓取";
       const verified = data.stories.filter((story) => story.verified).length;
-      const count = `${verified} 条已核验 · ${data.stories.length - verified} 条官方待核验`;
-      setStatus(`${count} · ${checked}${failed ? ` · ${failed} 个来源暂不可用` : ""}`);
+      const count = `${verified} 条已核验 · ${data.stories.length - verified} 条待核验`;
+      setStatus(`${newest}${checked} · ${count}${failed ? ` · ${failed} 个来源暂不可用` : ""}`);
     } catch {
       setStatus("资讯服务暂不可用 · 请稍后刷新");
     } finally {
@@ -196,13 +193,20 @@ export default function Home() {
 
   useEffect(() => {
     void refreshNews();
-    const timer = window.setInterval(() => {
+    const checkVisible = () => {
       if (!document.hidden) void refreshNews();
-    }, 5 * 60_000);
-    return () => window.clearInterval(timer);
+    };
+    const timer = window.setInterval(checkVisible, 5 * 60_000);
+    document.addEventListener("visibilitychange", checkVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", checkVisible);
+    };
   }, []);
 
   function updateStory(id: string, patch: Partial<Story>) {
+    draftRef.current = true;
+    setActiveId(id);
     editsRef.current.set(id, { ...editsRef.current.get(id), ...patch });
     setStories((items) =>
       items.map((item) => (item.id === id ? { ...item, ...patch } : item)),
@@ -210,6 +214,7 @@ export default function Home() {
   }
 
   function toggleStory(id: string) {
+    draftRef.current = true;
     setStories((items) => {
       const chosen = items.filter((item) => item.selected).length;
       return items.map((item) =>
@@ -225,13 +230,14 @@ export default function Home() {
   }
 
   function moveStory(id: string, direction: -1 | 1) {
+    draftRef.current = true;
     setStories((items) => {
-      const index = items.findIndex((item) => item.id === id);
+      const selected = items.filter((item) => item.selected);
+      const index = selected.findIndex((item) => item.id === id);
       const next = index + direction;
-      if (index < 0 || next < 0 || next >= items.length) return items;
-      const copy = [...items];
-      [copy[index], copy[next]] = [copy[next], copy[index]];
-      return copy;
+      if (index < 0 || next < 0 || next >= selected.length) return items;
+      [selected[index], selected[next]] = [selected[next], selected[index]];
+      return [...selected, ...items.filter((item) => !item.selected)];
     });
   }
 
@@ -315,6 +321,7 @@ export default function Home() {
                 {sourceChecks.map((check) => (
                   <li key={check.id}>
                     {check.source} · {check.error ? "暂不可用" : "可用"}
+                    {check.latestDate ? ` · 最新 ${check.latestDate}` : " · 暂无近期资讯"}
                     {check.lastSuccess ? ` · 上次成功 ${formatCheckTime(check.lastSuccess)}` : ""}
                   </li>
                 ))}
@@ -332,10 +339,10 @@ export default function Home() {
 
           <div className="filter-block">
             <div className="chips" role="group" aria-label="资讯核验状态">
-              <button className={!showCandidates ? "active" : ""} aria-pressed={!showCandidates}
-                onClick={() => setShowCandidates(false)}>已核验政策</button>
-              <button className={showCandidates ? "active" : ""} aria-pressed={showCandidates}
-                onClick={() => setShowCandidates(true)}>官方待核验</button>
+              {views.map((name) => (
+                <button key={name} className={view === name ? "active" : ""} aria-pressed={view === name}
+                  onClick={() => { setView(name); setActiveId(""); }}>{name}</button>
+              ))}
             </div>
           </div>
 
@@ -369,7 +376,7 @@ export default function Home() {
           </div>
 
           <div className="story-list-heading">
-            <span>{showCandidates ? "官方待核验" : "已核验政策"}</span>
+            <span>{view} · {filteredStories.length} 条</span>
             <small>已选 {selectedStories.length}/{MAX_SELECTED_STORIES}</small>
           </div>
           <div className="story-list">
@@ -379,7 +386,7 @@ export default function Home() {
             {filteredStories.map((story) => (
               <article
                 key={story.id}
-                className={`story-row ${activeId === story.id ? "focused" : ""}`}
+                className={`story-row ${activeStory?.id === story.id ? "focused" : ""}`}
                 onClick={() => setActiveId(story.id)}
               >
                 <button
@@ -402,7 +409,7 @@ export default function Home() {
                     <time>{formatStoryDate(story)}</time>
                   </div>
                   <h3>{story.title}</h3>
-                  <p>{story.source}{story.status ? ` · ${story.status}` : ""}</p>
+                  <p>{story.source} · {story.verified ? story.status || "已核验" : "待核验"}</p>
                 </div>
               </article>
             ))}
@@ -418,7 +425,7 @@ export default function Home() {
             <div className="toolbar-hint">点击海报文字可直接编辑</div>
           </div>
 
-          <div className="poster-shell">
+          <div className="poster-shell" onInputCapture={() => { draftRef.current = true; }}>
             <div className="poster" ref={posterRef} style={{ fontSize: `${fontScale}em` }}>
               <div className="poster-hero">
                 <div className="orbit orbit-one" />
@@ -538,6 +545,7 @@ export default function Home() {
                 <h3>当前资讯</h3>
                 <span>{activeStory.flag} {activeStory.country}</span>
               </div>
+              {!activeStory.verified && <p>自动采集的官方原文，发布前请核验。</p>}
               {activeStory.timing && <p>{activeStory.status} · {activeStory.timing}</p>}
               <p><a href={activeStory.sourceUrl} target="_blank" rel="noreferrer">查看官方原文 ↗</a></p>
               <label>
@@ -557,8 +565,8 @@ export default function Home() {
                 />
               </label>
               <div className="story-actions">
-                <button onClick={() => moveStory(activeStory.id, -1)}>↑ 上移</button>
-                <button onClick={() => moveStory(activeStory.id, 1)}>↓ 下移</button>
+                <button disabled={!activeStory.selected || selectedStories[0]?.id === activeStory.id} onClick={() => moveStory(activeStory.id, -1)}>↑ 上移</button>
+                <button disabled={!activeStory.selected || selectedStories.at(-1)?.id === activeStory.id} onClick={() => moveStory(activeStory.id, 1)}>↓ 下移</button>
                 <button
                   className="danger"
                   onClick={() => toggleStory(activeStory.id)}

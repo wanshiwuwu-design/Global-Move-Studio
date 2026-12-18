@@ -1,12 +1,16 @@
 import vinext from "vinext";
 import { defineConfig } from "vite";
-import hostingConfig from "./.openai/hosting.json";
+import { existsSync, readFileSync } from "node:fs";
 import { sites } from "./build/sites-vite-plugin";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
 
-const { d1, r2 } = hostingConfig;
+// Standalone GitHub checkouts do not include the deployment-specific manifest.
+const hostingPath = ".openai/hosting.json";
+const { d1, r2 } = existsSync(hostingPath)
+  ? JSON.parse(readFileSync(hostingPath, "utf8"))
+  : { d1: null, r2: null };
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";

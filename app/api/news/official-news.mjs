@@ -9,7 +9,7 @@ const maxPerSource = 20;
 const month = "January February March April May June July August September October November December".split(" ");
 
 const relevant = /\b(?:visas?|immigra\w*|migrat\w*|residen\w*|citizenship|naturalization|express entry|work pass(?:es)?|settlement|global talent|skillselect|apec business travel card|schengen|indefinite leave|inmigraci[oó]n|migraci[oó]n|residencia|regularizaci[oó]n)\b|入[境国]|居留|移民|签证|人才|永居|逗留|商务旅游证|商務旅遊證|在留|μετανάστευσ|άδει[αε]ς? διαμονής|χρυσή βίζα/iu;
-const routineEnforcement = /\b(?:charged with|charged for|sentenced to|arrested|arrests|enforcement operation|fraud scheme|false declarations|deportation flight|suspected.*offences)\b|拘捕|被囚|非法劳工行动|非法勞工行動|遣返.*人|\boperativo[s]?\b/iu;
+const routineEnforcement = /\b(?:indictment|indicted|charged (?:in|with|for)|convicted|pleads guilty|sentenced (?:to|for)|charges for|admits conspiring|arrested|arrests|enforcement operation|fraud scheme|false declarations|deportation flight|suspected.*offences)\b|拘捕|被囚|非法劳工行动|非法勞工行動|遣返|捣破|搗破|打击.*拘|打擊.*拘|\boperativo[s]?\b/iu;
 const topics = [
   ["排期", /visa bulletin|dates for filing|final action dates|排期/i],
   ["投资移民", /golden visa|investor|investment visa|\beb-?5\b|投资|投資|inversionist|επενδυτ/i],
@@ -119,12 +119,20 @@ function entriesFromList(body, source) {
       const parts = text.match(/^(.+?)\s*Date published:\s*(\d{1,2}\s+[a-z]+\s+\d{4})\s*(.*)$/i);
       if (parts) return { title: parts[1], date: parts[2], summary: parts[3], url: url.href };
     }
-    if (source.id === "au-vic") {
-      const parts = text.match(/^(\d{1,2}\s+[a-z]+\s+\d{4})\s*(.+)$/i);
-      if (parts) return { title: parts[2], date: parts[1], url: url.href };
-    }
     const index = match.index;
     const end = index + match[0].length;
+    if (source.id === "au-sa") {
+      // South Australia's link says "Read More". The headline and date precede it.
+      const before = main.slice(Math.max(0, index - 2800), index);
+      const heading = [...before.matchAll(/<h3\b[^>]*>([\s\S]*?)<\/h3>/gi)].at(-1);
+      const date = [...plain(before).matchAll(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})\s+(\d{4})\b/gi)].at(-1);
+      const title = plain(heading?.[1]);
+      return {
+        title: /^Invitations issued/i.test(title) ? `South Australia skilled migration: ${title}` : title,
+        date: date ? `${date[1]} ${date[2]} ${date[3]}` : "",
+        url: url.href,
+      };
+    }
     const rowStart = main.lastIndexOf("<tr", index);
     const rowEnd = main.indexOf("</tr>", end);
     const inRow = rowStart >= 0 && main.lastIndexOf("</tr>", index) < rowStart && rowEnd >= 0;
@@ -241,8 +249,9 @@ function normalize(entry, source, now) {
   if (!title || !url || !date || dateMs < now - newsWindowDays * day ||
       (entry.dateKind !== "issue" && dateMs > now + day)) return null;
   const summary = plain(entry.summary);
-  const signal = source.id === "pa-snm" || source.id === "gr-migration" ? title : `${title} ${summary}`;
-  if (entry.dateKind !== "issue" && (!relevant.test(signal) || routineEnforcement.test(title) ||
+  if (source.id === "pa-snm" && !/visas?|residenc|regularizaci[oó]n|permisos?|requisitos?|tr[aá]mites?|pr[oó]rroga|nacionalidad|inversionist|extranjer[ií]a/i.test(title)) return null;
+  const signal = source.id === "gr-migration" ? title : `${title} ${summary}`;
+  if (entry.dateKind !== "issue" && ((source.id !== "pa-snm" && !relevant.test(signal)) || routineEnforcement.test(title) ||
       /^(?:transparency data|research|official statistics|regional and local authority data):? |非法[勞劳]工.*拘|Λίστα υποθέσεων ασύλου/iu.test(title))) return null;
   return {
     id: url.href, country: source.country, flag: source.flag, region: source.region,
