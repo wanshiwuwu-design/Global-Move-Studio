@@ -30,6 +30,7 @@ export const sources = [
   {
     id: "us-bulletin",
     country: "美国", flag: "🇺🇸", region: "北美", source: "美国国务院签证公告",
+    alternate: "https://www.uscis.gov/visabulletininfo",
     format: "bulletin", path: /\/visa-bulletin-for-[a-z]+-\d{4}\.html$/,
     url: "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin.html",
   },
@@ -47,6 +48,11 @@ export const sources = [
     id: "gr-migration",
     country: "希腊", flag: "🇬🇷", region: "欧洲", source: "希腊移民与庇护部",
     format: "feed", url: "https://migration.gov.gr/feed/",
+  },
+  {
+    id: "nz-government",
+    country: "新西兰", flag: "🇳🇿", region: "大洋洲", source: "新西兰政府移民事务发布",
+    format: "feed", url: "https://www.beehive.govt.nz/taxonomy/term/6730/feed",
   },
   {
     id: "nz-inz",

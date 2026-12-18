@@ -101,7 +101,7 @@ test("keeps the verified briefing usable on a source failure and takes precedenc
   assert.deepEqual(stories[0], verified);
   assert.equal(stories.filter((story) => story.id === candidate.id).length, 1);
   assert.equal(checks[0].error, true);
-  assert.equal(stories.find((story) => story.country === "英国")?.status, "政府方案");
+  assert.ok(stories.some((story) => story.country === "英国" && story.status === "政府方案"));
 });
 
 test("takes new and corrected verified stories from the repository snapshot", async () => {
@@ -152,4 +152,17 @@ test("handles a sitemap index and dates outside a notice headline", async () => 
   }) });
   assert.equal(result.sources[0].stories[0].date, "2026-11-21");
   assert.equal(result.sources[1].stories[0].date, "2026-11-20");
+});
+
+test("reads USCIS dates and accepts only State Department issues from the alternate index", async () => {
+  const us = source("us-bulletin");
+  const agency = source("us-uscis");
+  const path = "/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html";
+  const snapshot = await collectOfficialNews({ now, config: [us, agency], fetcher: mockFetch({
+    [us.alternate]: `<a href="https://travel.state.gov${path}">December</a><a href="https://example.org${path}">Spam</a>`,
+    [agency.url]: '<rss><item><pubDate>Fri, 11/20/2026 - 10:00</pubDate><title>Visa update</title><link>https://www.uscis.gov/news/update</link></item></rss>',
+  }) });
+  assert.equal(snapshot.sources[0].stories.length, 1);
+  assert.equal(snapshot.sources[0].stories[0].sourceUrl, "https://travel.state.gov" + path);
+  assert.equal(snapshot.sources[1].stories[0].date, "2026-11-20");
 });

@@ -81,7 +81,12 @@ function isoDate(value) {
   return Number.isFinite(ms) ? new Date(ms).toISOString().slice(0, 10) : "";
 }
 
-function entriesFromFeed(body) {
+function usDate(value) {
+  const match = value.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
+  return match ? `${match[3]}-${match[1].padStart(2, "0")}-${match[2].padStart(2, "0")}` : value;
+}
+
+function entriesFromFeed(body, source) {
   if (!/<(?:rss|feed|rdf:RDF)\b/i.test(body)) throw new Error("Expected RSS or Atom");
   return [...body.matchAll(/<(entry|item)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map(([, , node]) => {
     const link = [...node.matchAll(/<link\b[^>]*>/gi)].find(([markup]) =>
@@ -92,7 +97,7 @@ function entriesFromFeed(body) {
       title: tag(node, "title"),
       url: link ? attribute(link[0], "href") : plain(tag(node, "link")),
       summary: tag(node, "summary", "description"),
-      date: published || updated,
+      date: source.id === "us-uscis" ? usDate(published || updated) : published || updated,
       dateKind: published ? "published" : "updated",
     };
   });
@@ -142,15 +147,36 @@ function bulletinEntries(body, source) {
 }
 
 async function fetchText(url, fetcher) {
-  const response = await fetcher(url, { signal: AbortSignal.timeout(7500) });
+  const response = await fetcher(url, {
+    signal: AbortSignal.timeout(14000),
+    headers: { Accept: "application/rss+xml, application/atom+xml, application/xml, application/json, text/html, */*;q=0.5" },
+  });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const limit = 3_000_000;
   if (Number(response.headers.get("content-length")) > limit) {
     await response.body?.cancel();
     throw new Error("Source response too large");
   }
-  const raw = await response.text();
-  if (raw.length > limit) throw new Error("Source response too large");
+  let reader = response.body;
+  if (!reader) throw new Error("Empty response body");
+  if (new URL(url).pathname.endsWith(".gz") && !response.headers.get("content-encoding")) {
+    reader = reader.pipeThrough(new DecompressionStream("gzip"));
+  }
+  const stream = reader.getReader();
+  const decoder = new TextDecoder();
+  let raw = "";
+  let size = 0;
+  while (true) {
+    const { done, value } = await stream.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await stream.cancel();
+      throw new Error("Source response too large");
+    }
+    raw += decoder.decode(value, { stream: true });
+  }
+  raw += decoder.decode();
   return raw;
 }
 
@@ -160,9 +186,12 @@ async function sitemapEntries(body, source, fetcher) {
     .map(([, node]) => officialUrl(plain(tag(node, "loc")), source))
     .filter((url) => url && url.origin === new URL(source.url).origin)
     .sort((a, b) => Number(/news/i.test(b.href)) - Number(/news/i.test(a.href)))
-    .slice(0, 4);
+    .slice(0, 6);
   if (children.length) {
     const maps = await Promise.allSettled(children.map((url) => fetchText(url.href, fetcher)));
+    if (maps.every((result) => result.status === "rejected")) {
+      throw new Error(`All child sitemaps unavailable (${children[0].pathname}): ${maps[0].reason.message}`);
+    }
     body = maps.map((result) => result.status === "fulfilled" ? result.value : "").join("\n");
   }
   const seen = new Set();
@@ -173,10 +202,10 @@ async function sitemapEntries(body, source, fetcher) {
     return [{ url: url.href, modified: plain(tag(node, "lastmod")) }];
   }).sort((a, b) => b.modified.localeCompare(a.modified)).slice(0, 10);
   if (!urls.length) {
-    const paths = [...body.matchAll(/<loc>([^<]+)<\/loc>/gi)]
-      .map(([, loc]) => officialUrl(loc, source)?.pathname).filter(Boolean);
+    const paths = [...body.matchAll(/<loc>([\s\S]+?)<\/loc>/gi)]
+      .map(([, loc]) => officialUrl(plain(loc), source)?.pathname).filter(Boolean);
     const example = paths.find((path) => /news/.test(path)) ?? paths[0] ?? "none";
-    throw new Error(`No matching article URLs in sitemap (${children.length} children, ${paths.length} links, sample path: ${example.slice(0, 120)})`);
+    throw new Error(`No matching article URLs in sitemap (${children.length} children, ${paths.length} links, first: ${children[0]?.pathname}, sample: ${example.slice(0, 100)}, root: ${body.match(/<[a-z][^\s>]+/i)?.[0]})`);
   }
   const articles = await Promise.allSettled(urls.map(async ({ url }) => {
     const page = await fetchText(url, fetcher);
@@ -263,16 +292,25 @@ export async function collectOfficialNews({ fetcher = fetch, previous, now = Dat
     const old = previous?.sources.find((item) => item.id === source.id);
     const info = { id: source.id, country: source.country, source: source.source };
     try {
-      const body = await fetchText(source.url, fetcher);
+      let body;
+      try {
+        body = await fetchText(source.url, fetcher);
+      } catch (error) {
+        if (!source.alternate) throw error;
+        // USCIS links directly to State Department issues. Keep the original URL allowlist.
+        console.info(`[immigration-news] ${source.id}: ${error.message}, trying USCIS links`);
+        body = await fetchText(source.alternate, fetcher);
+      }
       if (source.format === "rounds") {
         return { ...info, lastSuccess: checkedAt, error: false, stories: parseRounds(body, now) };
       }
-      const entries = source.format === "feed" ? entriesFromFeed(body)
+      const entries = source.format === "feed" ? entriesFromFeed(body, source)
         : source.format === "sitemap" ? await sitemapEntries(body, source, fetcher)
         : source.format === "bulletin" ? bulletinEntries(body, source)
         : entriesFromList(body, source);
       if ((entries.length || source.format !== "feed") && !entries.some((entry) => isoDate(entry.date))) {
-        throw new Error("No dated notices found");
+        const sample = String(entries[0]?.date ?? "").replace(/[^a-zA-Z0-9, .:/+-]/g, "").slice(0, 42);
+        throw new Error(`No dated notices found (${entries.length} entries, first date: ${sample || "missing"})`);
       }
       const fresh = entries.map((entry) => normalize(entry, source, now)).filter(Boolean);
       const combined = new Map((old?.stories ?? []).map((story) => [story.id, story]));
