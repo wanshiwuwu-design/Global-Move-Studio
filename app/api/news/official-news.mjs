@@ -82,6 +82,9 @@ function isoDate(value) {
 }
 
 function usDate(value) {
+  // USCIS also publishes RFC 822 dates with a two-digit year.
+  const rfc = value.match(/\b(\d{1,2}) ([A-Za-z]{3}) (\d{2})\s+\d{2}:\d{2}/);
+  if (rfc) return `${rfc[1]} ${rfc[2]} 20${rfc[3]}`;
   const match = value.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/);
   return match ? `${match[3]}-${match[1].padStart(2, "0")}-${match[2].padStart(2, "0")}` : value;
 }
@@ -111,6 +114,15 @@ function entriesFromList(body, source) {
   });
   if (!links.length) throw new Error("No notice links found");
   return links.map(({ match, url }, i) => {
+    const text = plain(match[2]);
+    if (source.id === "nz-iaa") {
+      const parts = text.match(/^(.+?)\s*Date published:\s*(\d{1,2}\s+[a-z]+\s+\d{4})\s*(.*)$/i);
+      if (parts) return { title: parts[1], date: parts[2], summary: parts[3], url: url.href };
+    }
+    if (source.id === "au-vic") {
+      const parts = text.match(/^(\d{1,2}\s+[a-z]+\s+\d{4})\s*(.+)$/i);
+      if (parts) return { title: parts[2], date: parts[1], url: url.href };
+    }
     const index = match.index;
     const end = index + match[0].length;
     const rowStart = main.lastIndexOf("<tr", index);
@@ -186,7 +198,7 @@ async function sitemapEntries(body, source, fetcher) {
     .map(([, node]) => officialUrl(plain(tag(node, "loc")), source))
     .filter((url) => url && url.origin === new URL(source.url).origin)
     .sort((a, b) => Number(/news/i.test(b.href)) - Number(/news/i.test(a.href)))
-    .slice(0, 6);
+    .slice(0, 3);
   if (children.length) {
     const maps = await Promise.allSettled(children.map((url) => fetchText(url.href, fetcher)));
     if (maps.every((result) => result.status === "rejected")) {
@@ -229,8 +241,9 @@ function normalize(entry, source, now) {
   if (!title || !url || !date || dateMs < now - newsWindowDays * day ||
       (entry.dateKind !== "issue" && dateMs > now + day)) return null;
   const summary = plain(entry.summary);
-  if (entry.dateKind !== "issue" &&
-      (!relevant.test(`${title} ${summary}`) || routineEnforcement.test(title))) return null;
+  const signal = source.id === "pa-snm" || source.id === "gr-migration" ? title : `${title} ${summary}`;
+  if (entry.dateKind !== "issue" && (!relevant.test(signal) || routineEnforcement.test(title) ||
+      /^(?:transparency data|research|official statistics|regional and local authority data):? |非法[勞劳]工.*拘|Λίστα υποθέσεων ασύλου/iu.test(title))) return null;
   return {
     id: url.href, country: source.country, flag: source.flag, region: source.region,
     title, summary: summary.length > 360 ? summary.slice(0, 357).replace(/\s+\S*$/, "") + "…" : summary,
@@ -247,10 +260,11 @@ function normalize(entry, source, now) {
 export function buildNewsResponse(snapshot, now = Date.now(), verified = []) {
   const checks = snapshot.sources;
   const approved = new Map([...verified, ...(snapshot.verified ?? [])].map((story) => [story.id, story]));
-  const merged = [...approved.values(), ...checks.flatMap((check) => check.stories)]
+  const merged = [...approved.values(), ...checks.flatMap((check) => check.stories)
+    .filter((story) => !approved.has(story.id))]
     .filter((story) => Date.parse(story.date) >= now - newsWindowDays * day)
-    .sort((a, b) => Number("verified" in b && b.verified) - Number("verified" in a && a.verified) ||
-      b.date.localeCompare(a.date) || b.summary.length - a.summary.length);
+    .sort((a, b) => b.date.localeCompare(a.date) ||
+      Number(approved.has(b.id)) - Number(approved.has(a.id)) || b.summary.length - a.summary.length);
   const seen = new Set();
   const stories = merged.filter((story) => {
     if (seen.has(story.id)) return false;
@@ -260,7 +274,8 @@ export function buildNewsResponse(snapshot, now = Date.now(), verified = []) {
   const lastSuccess = checks.map((check) => check.lastSuccess).filter(Boolean).sort().at(-1) ?? null;
   return {
     stories, updatedAt: snapshot.checkedAt, lastSuccess,
-    sources: checks.map(({ id, country, source, error, lastSuccess }) => ({ id, country, source, error, lastSuccess })),
+    sources: checks.map(({ id, country, source, error, lastSuccess, stories }) =>
+      ({ id, country, source, error, lastSuccess, latestDate: stories[0]?.date ?? null })),
   };
 }
 
@@ -271,7 +286,7 @@ export function buildNewsResponse(snapshot, now = Date.now(), verified = []) {
  *   source: string,
  *   lastSuccess: string | null,
  *   error: boolean,
- *   stories: NonNullable<ReturnType<typeof normalize>>[],
+ *   stories: (NonNullable<ReturnType<typeof normalize>> | VerifiedStory)[],
  * }} SourceResult
  *
  * @typedef {{ checkedAt: string, sources: SourceResult[], verified?: VerifiedStory[] }} Snapshot
@@ -313,7 +328,8 @@ export async function collectOfficialNews({ fetcher = fetch, previous, now = Dat
         throw new Error(`No dated notices found (${entries.length} entries, first date: ${sample || "missing"})`);
       }
       const fresh = entries.map((entry) => normalize(entry, source, now)).filter(Boolean);
-      const combined = new Map((old?.stories ?? []).map((story) => [story.id, story]));
+      const combined = new Map((old?.stories ?? []).filter((story) =>
+        normalize({ ...story, url: story.sourceUrl }, source, now)).map((story) => [story.id, story]));
       for (const story of fresh) combined.set(story.id, story);
       const stories = [...combined.values()].filter((story) => Date.parse(story.date) >= now - newsWindowDays * day)
         .sort((a, b) => b.date.localeCompare(a.date)).slice(0, maxPerSource);

@@ -50,9 +50,16 @@ export const sources = [
     format: "feed", url: "https://migration.gov.gr/feed/",
   },
   {
-    id: "nz-government",
-    country: "新西兰", flag: "🇳🇿", region: "大洋洲", source: "新西兰政府移民事务发布",
-    format: "feed", url: "https://www.beehive.govt.nz/taxonomy/term/6730/feed",
+    id: "nz-iaa",
+    country: "新西兰", flag: "🇳🇿", region: "大洋洲", source: "新西兰移民顾问管理局 IAA",
+    format: "list", path: /^\/about-us\/news\/update-from-immigration-new-zealand[^/]*\/?$/,
+    url: "https://www.iaa.govt.nz/about-us/news/",
+  },
+  {
+    id: "au-vic",
+    country: "澳大利亚", flag: "🇦🇺", region: "大洋洲", source: "澳大利亚维州政府",
+    format: "list", path: /^\/news-events\/news\/\d{4}\/[^/]+\/?$/,
+    url: "https://liveinmelbourne.vic.gov.au/news-events/news",
   },
   {
     id: "nz-inz",

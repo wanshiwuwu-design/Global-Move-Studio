@@ -166,3 +166,36 @@ test("reads USCIS dates and accepts only State Department issues from the altern
   assert.equal(snapshot.sources[0].stories[0].sourceUrl, "https://travel.state.gov" + path);
   assert.equal(snapshot.sources[1].stories[0].date, "2026-11-20");
 });
+
+test("parses two-digit RFC 822 years and dates inside government link text", async () => {
+  const us = source("us-uscis");
+  const nz = source("nz-iaa");
+  const au = source("au-vic");
+  const snapshot = await collectOfficialNews({ config: [us, nz, au], now: Date.UTC(2026, 11, 18), fetcher: mockFetch({
+    [us.url]: "<rss><item><pubDate>Wed, 16 Dec 26 13:06:57 -0500</pubDate><title>Immigration update</title><link>https://www.uscis.gov/newsroom/update</link></item></rss>",
+    [nz.url]: '<a href="/about-us/news/update-from-immigration-new-zealand-5/">Update from Immigration New Zealand <span>Date published: 7 December 2026</span><p>Student visas</p></a>',
+    [au.url]: '<a href="/news-events/news/2026/latest">26 OCTOBER 2026 Skilled visa update</a>',
+  }) });
+  assert.deepEqual(snapshot.sources.map((entry) => entry.stories[0]?.date), ["2026-12-16", "2026-12-07", "2026-10-26"]);
+});
+
+test("checks official metadata without promoting unrelated headlines or superseding editorial reviews", async () => {
+  const { checkedBriefing } = await import("../app/api/news/briefing.mjs");
+  const uk = source("uk-home-office");
+  const us = source("us-bulletin");
+  const snapshot = await collectOfficialNews({ config: [uk, us], now: Date.UTC(2026, 11, 18), fetcher: mockFetch({
+    [uk.url]: `<feed><entry><title>Policy paper: Statement of changes to the Immigration Rules: HC 791, 10 December 2026</title>
+      <link href="https://www.gov.uk/government/publications/statement-of-changes-to-the-immigration-rules-hc-791-10-december-2026"/>
+      <updated>2026-12-15</updated></entry>
+      <entry><title>Immigration guidance</title><link href="https://www.gov.uk/guidance/news"/><updated>2026-12-16</updated></entry></feed>`,
+    [us.url]: '<a href="/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html">December</a>',
+  }) });
+  const cards = checkedBriefing(snapshot, []);
+  assert.equal(cards.length, 2);
+  assert.match(cards[0].title, /HC 791/);
+  assert.equal(cards[1].dateKind, "issue");
+  const edited = { ...cards[1], title: "Edited", status: "已发布" };
+  assert.equal(checkedBriefing(snapshot, [edited])[1].title, "Edited");
+  snapshot.sources[0].stories.find((item) => item.title.includes("HC")).title = "Statement of changes to the Immigration Rules: HC 792, 10 December 2026";
+  assert.equal(checkedBriefing(snapshot, []).length, 1);
+});

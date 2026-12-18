@@ -36,8 +36,17 @@ const notices = [
     timing: "2026 年 12 月 9 日发布",
   },
   {
+    country: "新西兰", flag: "🇳🇿", region: "大洋洲", topic: "政策",
+    title: "符合条件的中国旅客从澳洲赴新，试点评估期间仍可使用 NZeTA",
+    summary: "新西兰移民局确认，首个 12 个月试点期结束后，评估期间原安排延续。从澳大利亚出发、持有效澳洲访客、工作、学生或家庭签证并符合试点条件的中国旅客，可申请或使用有效的 NZeTA 赴新，访问最长 3 个月。",
+    source: "新西兰移民局 INZ（IAA 发布）",
+    sourceUrl: "https://www.iaa.govt.nz/about-us/news/update-from-immigration-new-zealand-5/",
+    date: "2026-12-07", dateKind: "published", status: "评估期间延续",
+    timing: "2026 年 12 月 7 日更新",
+  },
+  {
     country: "新西兰", flag: "🇳🇿", region: "大洋洲", topic: "投资移民",
-    title: "积极投资者签证增长类新增长租公寓基金选项",
+    title: "积极投资者签证增长类可投资获批的长租住宅基金",
     summary: "AIP 增长类申请人可投资经 Invest New Zealand 批准的专建出租住宅（Build to Rent）管理基金。基金管理人可从 12 月 7 日起申请项目认定。管理基金和直接投资也新增了对关键人员过往业绩的要求。",
     source: "新西兰移民局 INZ",
     sourceUrl: "https://www.immigration.govt.nz/about-us/news-centre/investor-visa-changes-take-effect-on-7-december/",
